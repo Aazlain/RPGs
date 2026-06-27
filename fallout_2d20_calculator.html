@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Fallout 2d20 Odds Calculator</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; max-width: 800px; margin: auto; background: #f4f4f9; }
+        .card { background: white; padding: 25px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .input-group { margin: 15px 0; }
+        #tnDisplay { font-weight: bold; color: black; margin-top: 5px; display: block; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ccc; padding: 10px; text-align: center; }
+        th { background-color: #2c3e50; color: white; }
+        canvas { margin-top: 30px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>Fallout 2d20 Probability Calculator</h2>
+    
+    <div class="input-group">
+        <label>Attribute Rank (4-12): </label>
+        <input type="number" id="attr" value="4" min="4" max="12">
+    </div>
+    <div class="input-group">
+        <label>Skill Rank (0-6): </label>
+        <input type="number" id="skill" value="0" min="0" max="6">
+        <input type="checkbox" id="tagged"> <label>Tagged</label>
+        <span id="tnDisplay">Target Number (TN): 4</span>
+    </div>
+    <div class="input-group">
+        <label>Number of Dice (1-10): </label>
+        <input type="number" id="dice" value="2" min="1" max="10">
+    </div>
+
+    <h3>Probability Table</h3>
+    <table id="resultTable">
+        <thead>
+            <tr><th>Successes</th><th>Probability</th><th>Cumulative Odds</th></tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+
+    <canvas id="chart"></canvas>
+</div>
+
+<script>
+    Chart.register(ChartDataLabels);
+    let myChart = null;
+
+    document.querySelectorAll('input').forEach(el => el.addEventListener('input', update));
+
+    function update() {
+        const attr = parseInt(document.getElementById('attr').value) || 4;
+        const skill = parseInt(document.getElementById('skill').value) || 0;
+        const diceCount = parseInt(document.getElementById('dice').value) || 1;
+        const isTagged = document.getElementById('tagged').checked;
+        const TN = attr + skill;
+
+        document.getElementById('tnDisplay').innerText = "Target Number (TN): " + TN;
+
+        // Fallout Logic: 1 = 2 succ. Tagged (<= Skill) = 2 succ. Standard (<= TN) = 1 succ.
+        let p2 = 1/20; 
+        let p1 = 0;
+        let p0 = 0;
+        for (let i = 2; i <= 20; i++) {
+            if (isTagged && i <= skill) p2 += 1/20;
+            else if (i <= TN) p1 += 1/20;
+            else p0 += 1/20;
+        }
+
+        let dist = {0: 1.0};
+        for (let d = 0; d < diceCount; d++) {
+            let nextDist = {};
+            for (let s in dist) {
+                let sInt = parseInt(s);
+                nextDist[sInt + 0] = (nextDist[sInt + 0] || 0) + dist[s] * p0;
+                nextDist[sInt + 1] = (nextDist[sInt + 1] || 0) + dist[s] * p1;
+                nextDist[sInt + 2] = (nextDist[sInt + 2] || 0) + dist[s] * p2;
+            }
+            dist = nextDist;
+        }
+
+        const tbody = document.querySelector("#resultTable tbody");
+        tbody.innerHTML = "";
+        let labels = [], data = [], maxVal = 0;
+        
+        // Calculate cumulative from the top down (at least X)
+        let totalProb = 0;
+        let cumulativeArray = new Array(11).fill(0);
+        for (let i = 10; i >= 0; i--) {
+            totalProb += (dist[i] || 0);
+            cumulativeArray[i] = totalProb;
+        }
+
+        for (let i = 0; i <= 10; i++) {
+            let prob = (dist[i] || 0) * 100;
+            let cumText = (i === 0) ? "" : `At least ${i} success: ${(cumulativeArray[i] * 100).toFixed(2)}%`;
+            
+            tbody.innerHTML += `<tr>
+                <td>${i}</td>
+                <td>${prob.toFixed(2)}%</td>
+                <td>${cumText}</td>
+            </tr>`;
+            
+            labels.push(i.toString());
+            data.push(prob.toFixed(2));
+            if (prob > maxVal) maxVal = prob;
+        }
+
+        const yMax = Math.ceil(maxVal / 10) * 10;
+        const ctx = document.getElementById('chart').getContext('2d');
+        if (myChart) myChart.destroy();
+        myChart = new Chart(ctx, {
+            type: 'bar',
+            data: { labels: labels, datasets: [{ label: '% Chance', data: data, backgroundColor: '#3498db' }] },
+            options: {
+                plugins: { datalabels: { anchor: 'end', align: 'top', formatter: v => v + '%' } },
+                scales: { y: { beginAtZero: true, max: yMax || 10 } }
+            }
+        });
+    }
+
+    update();
+</script>
+</body>
+</html>
